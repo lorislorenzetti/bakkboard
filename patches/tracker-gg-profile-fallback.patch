@@ -1,0 +1,128 @@
+diff --git a/static/app.js b/static/app.js
+--- a/static/app.js
++++ b/static/app.js
+@@ -15999,4 +15999,36 @@
+   }
+ 
++  const _tggPlatformSlugs = new Map([
++    ['epic', 'epic'], ['steam', 'steam'], ['psn', 'psn'], ['ps4', 'psn'], ['ps5', 'psn'],
++    ['xbox', 'xbl'], ['xbl', 'xbl'], ['xboxone', 'xbl'],
++    ['switch', 'switch'], ['nintendo', 'switch'],
++  ]);
++
++  function _updateTggProfileLink(subj) {
++    const link = document.getElementById('tgg-profile-link');
++    if (!link) return;
++    const home = 'https://rocketleague.tracker.network/rocket-league';
++    const params = _tggBuildParams(subj);
++    const name = params?.get('name')?.trim();
++    const matchPlayer = subj === 'me' && name
++      ? _state?.scoreboard?.find(player => player.is_me && player.name === name)
++      : null;
++    const platform = params?.get('platform') || matchPlayer?.platform || _state?.rl_platform || 'epic';
++    const slug = _tggPlatformSlugs.get(platform.toLowerCase());
++    const id = (params?.get('tracker_id') || matchPlayer?.tracker_id || name)?.trim();
++    const validId = id && id !== '.' && id !== '..' && (slug !== 'steam' || /^\d+$/.test(id));
++    link.href = slug && validId ? `${home}/profile/${slug}/${encodeURIComponent(id)}/overview` : home;
++  }
++
++  function _tggRetryAt(retryAfter) {
++    const now = Date.now() / 1000;
++    const retry = Number(retryAfter);
++    const known = Math.max(_cfBlockedUntil, _state?.cf_blocked_until || 0, Number.isFinite(retry) ? retry : 0);
++    _cfBlockedUntil = known > now ? known : now + 1200;
++    return _cfBlockedUntil;
++  }
++
++  document.getElementById('tgg-profile-link')?.addEventListener('click', () => _updateTggProfileLink(_tggSubject));
++
+   // Background fetch for any subject — never shows loading UI
+   // Exponential backoff for background fetches: 30s → 2min → 10min → give up
+@@ -16044,6 +16076,6 @@
+         }
+       } else if (data.error === 'rate_limited') {
+-        if (data.retry_after) _cfBlockedUntil = data.retry_after; // share block across all subjects
+-        const waitMs = Math.max(60000, (data.retry_after - Date.now() / 1000 + 30) * 1000);
++        const retryAt = _tggRetryAt(data.retry_after);
++        const waitMs = Math.max(60000, (retryAt - Date.now() / 1000 + 30) * 1000);
+         clearTimeout(_subjTimers[subj]);
+         _subjTimers[subj] = setTimeout(() => _bgFetch(subj, force), waitMs);
+@@ -16317,7 +16349,7 @@
+     const blocked = _state.cf_blocked_until || 0;
+     if (blocked > Date.now() / 1000) {
+-      _cfBlockedUntil = blocked;
++      _cfBlockedUntil = Math.max(_cfBlockedUntil, blocked);
+       _updateCfBanner();
+-    } else if (_cfBlockedUntil > 0 && blocked === 0) {
++    } else if (_cfBlockedUntil > 0 && _cfBlockedUntil <= Date.now() / 1000) {
+       // Backend cleared the block
+       _cfBlockedUntil = 0;
+@@ -16374,4 +16406,5 @@
+   // silently if it's older than 4 minutes. No background timer is ever set.
+   function _showCachedOrFetch(subj) {
++    _updateTggProfileLink(subj);
+     const cached = _subjData[_subjKey(subj)];
+     const loadEl = document.getElementById('tgg-loading');
+@@ -16517,5 +16550,5 @@
+       if (loadEl) loadEl.classList.add('hidden');
+       if (errEl) {
+-        errEl.textContent = `Tracker.gg rate limited — retry in ${minsLeft} min`;
++        errEl.textContent = `Tracker.gg is unavailable in Bakkboard. Next refresh in ${minsLeft} min.`;
+         errEl.classList.remove('hidden');
+       }
+@@ -16541,5 +16574,5 @@
+       if (delay == null) {
+         if (loadEl) loadEl.classList.add('hidden');
+-        if (errEl)  { errEl.textContent = 'Could not connect to Tracker.gg. Try again later.'; errEl.classList.remove('hidden'); }
++        if (errEl)  { errEl.textContent = 'Could not load Tracker.gg data. Use Open on Tracker.gg to view the profile in your browser.'; errEl.classList.remove('hidden'); }
+         return;
+       }
+@@ -16560,6 +16593,5 @@
+           if (loadEl) loadEl.classList.add('hidden');
+           if (errEl) errEl.classList.remove('hidden');
+-          const retryAt = data.retry_after || (Date.now() / 1000 + 600);
+-          if (data.retry_after) _cfBlockedUntil = data.retry_after; // propagate to frontend gate
++          const retryAt = _tggRetryAt(data.retry_after);
+           const waitMs = Math.max(60000, (retryAt - Date.now() / 1000 + 30) * 1000);
+           // Live countdown in the error message
+@@ -16572,5 +16604,5 @@
+               } else {
+                 const m = Math.floor(secs / 60), s = secs % 60;
+-                errEl.textContent = `Tracker.gg rate limit reached — retrying in ${m}:${String(s).padStart(2,'0')}`;
++                errEl.textContent = `Tracker.gg is unavailable in Bakkboard. Next refresh in ${m}:${String(s).padStart(2,'0')}.`;
+               }
+             }
+@@ -16579,5 +16611,5 @@
+             const secs0 = Math.round(retryAt - Date.now() / 1000);
+             const m0 = Math.floor(secs0 / 60), s0 = secs0 % 60;
+-            errEl.textContent = `Tracker.gg rate limit reached — retrying in ${m0}:${String(s0).padStart(2,'0')}`;
++            errEl.textContent = `Tracker.gg is unavailable in Bakkboard. Next refresh in ${m0}:${String(s0).padStart(2,'0')}.`;
+           }
+           clearTimeout(_tggRetryTimer);
+@@ -16600,5 +16632,5 @@
+           const retryAt2 = data.retry_after;
+           const waitMs2  = Math.max(60000, (retryAt2 - Date.now() / 1000 + 30) * 1000);
+-          errEl.textContent = `Showing cached data — Tracker.gg rate limited, refreshing in ${Math.ceil((retryAt2 - Date.now()/1000)/60)} min`;
++          errEl.textContent = `Showing cached Tracker.gg data. Next refresh in ${Math.ceil((retryAt2 - Date.now()/1000)/60)} min.`;
+           errEl.classList.remove('hidden');
+           errEl.classList.add('tgg-stale-notice');
+diff --git a/static/index.html b/static/index.html
+--- a/static/index.html
++++ b/static/index.html
+@@ -488,6 +488,6 @@
+     <div class="cf-toast-icon">⏳</div>
+     <div class="cf-toast-body">
+-      <div class="cf-toast-title">Tracker.gg rate limited</div>
+-      <div class="cf-toast-sub">Retrying in <span id="cf-block-countdown">—</span></div>
++      <div class="cf-toast-title">Tracker.gg is unavailable in Bakkboard</div>
++      <div class="cf-toast-sub">Next refresh in <span id="cf-block-countdown">—</span></div>
+     </div>
+     <button class="cf-toast-close" id="cf-toast-close" title="Dismiss">✕</button>
+@@ -922,4 +922,7 @@
+             <div class="tgg-subject-row">
+               <select id="tgg-subject-sel" class="tgg-subject-sel"></select>
++              <a id="tgg-profile-link" class="charts-time-btn" style="text-decoration: none"
++                 href="https://rocketleague.tracker.network/rocket-league"
++                 target="_blank" rel="noopener noreferrer">Open on Tracker.gg</a>
+               <button id="tgg-guest-close-btn" class="tgg-guest-close-btn hidden" title="Remove guest">×</button>
+             </div>
